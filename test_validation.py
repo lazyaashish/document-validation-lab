@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from validation import FIELDS, compare_fixture, evaluate, fixtures, score_document
@@ -74,6 +75,53 @@ class ValidationTest(unittest.TestCase):
             self.assertEqual(proc.returncode,status)
             self.assertEqual(proc.stderr,"")
             self.assertEqual(json.loads(proc.stdout),compare_fixture(scenario))
+
+    def test_import_cli_fixed_pairing_and_input_rejections(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name)/"private-filename.json"
+        script = Path(__file__).with_name("cli.py")
+
+        def run(raw):
+            path.write_bytes(raw)
+            return subprocess.run([sys.executable,script,"--candidate",path],capture_output=True,text=True,timeout=5)
+
+        records = {case_id:truth for case_id,_,truth in fixtures()}
+        valid = run(json.dumps(records).encode())
+        self.assertEqual(valid.returncode,0)
+        self.assertEqual(json.loads(valid.stdout)["missing_record_ids"],[])
+        no_regression_data = dict(records)
+        del no_regression_data["S05"]  # Its baseline was already rejected.
+        absent = run(json.dumps(no_regression_data).encode())
+        self.assertEqual(absent.returncode,1)
+        self.assertEqual(json.loads(absent.stdout)["regressions"],[])
+        self.assertEqual(json.loads(absent.stdout)["missing_record_ids"],["S05"])
+        del records["S01"]
+        records["S02"] = {"sensor_id":"ENV-999","unknown":"private-value"}
+        partial = run(json.dumps(records).encode())
+        self.assertEqual(partial.returncode,1)
+        report = json.loads(partial.stdout)
+        self.assertEqual(report["field_count"],90)
+        self.assertEqual(report["missing_record_ids"],["S01"])
+        self.assertEqual(report["candidate"]["cases"][0]["fields"],{field:"missing" for field in FIELDS})
+        self.assertEqual(report["candidate"]["cases"][1]["rejection_reason"],"unexpected field")
+        self.assertNotIn("private-value",partial.stdout)
+        self.assertNotIn("ENV-999",partial.stdout)
+        for raw, reason in [
+            (b'{"S01":{},"S01":{}}',"duplicate key"),
+            (b'{"S01":{"sensor_id":"x","sensor_id":"y"}}',"duplicate key"),
+            (b'{"private-id":{}}',"unknown fixture ID"),
+            (b'[]',"must map fixture IDs"),
+            (bytes([255]),"malformed candidate JSON"),
+            (b'{"S01":{"sensor_id":"\\ud800"}}',"invalid Unicode text"),
+            (b' '*131073,"exceeds byte limit"),
+        ]:
+            with self.subTest(reason=reason):
+                invalid = run(raw)
+                self.assertEqual(invalid.returncode,2)
+                self.assertEqual(invalid.stdout,"")
+                self.assertIn(reason,invalid.stderr)
+                self.assertNotIn("private-",invalid.stderr)
 
 
 if __name__ == "__main__":

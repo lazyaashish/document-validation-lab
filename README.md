@@ -46,3 +46,24 @@ improvements and zero regressions. The degraded fixture still improves to
 The candidate records intentionally come from fixture truth to demonstrate
 the gate. They are designed examples, not an extraction model or a claim
 about accuracy on unseen documents.
+
+## Evaluate a local synthetic candidate
+
+Use a UTF-8 JSON object keyed by fixture IDs S01 through S30. Each value is
+a proposed record. Never use real data. This deliberately incomplete file
+produces a report and fails the regression gate:
+
+```sh
+printf '%s\n' '{"S01":{"sensor_id":"ENV-100","service_date":"2031-05-01","pm25_calibrated":true}}' > trial.json
+python3 cli.py --candidate trial.json
+```
+
+Input must be a regular file of at most 128 KiB. Invalid UTF-8/JSON,
+invalid Unicode text (including escaped lone surrogates), duplicate keys
+(at any depth), unknown IDs, or a non-object top level
+reject the file (exit 2; no report). Missing IDs appear separately and
+count as three missing fields each. Present records follow the baseline
+schema rules. All 90 slots remain in the denominator. The import gate requires every expected ID and no formerly exact fields
+to regress. Exit 0 passes; exit 1 emits a report but fails the gate.
+Reports include only synthetic fixture IDs, statuses, generic diagnostics
+and aggregates, not raw values or imported filenames.

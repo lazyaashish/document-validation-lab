@@ -1,5 +1,7 @@
 """Assistant-authored evaluation of synthetic JSON service records."""
 import json
+import os
+import stat
 import re
 from collections import Counter
 from datetime import date
@@ -121,6 +123,10 @@ def compare_fixture(scenario):
             candidate["sensor_id"] = "ENV-999"
             del candidate["service_date"]
         candidate_cases.append((case_id,json.dumps(candidate),truth))
+    return compare_cases(scenario,baseline_cases,candidate_cases)
+
+
+def compare_cases(scenario,baseline_cases,candidate_cases):
     baseline = evaluate(baseline_cases)
     candidate = evaluate(candidate_cases)
     labels = ("match","mismatch","missing","invalid","rejected")
@@ -137,3 +143,46 @@ def compare_fixture(scenario):
             "baseline":baseline,"candidate":candidate,"transitions":transitions,
             "improvements":improvements,"regressions":regressions,
             "gate_passed":not regressions}
+
+
+MAX_IMPORT_BYTES = 131072
+
+
+def compare_import(path):
+    """Score a bounded, local synthetic mapping of case IDs to records."""
+    try:
+        # Nonblocking open avoids hanging on pipes; only regular files are accepted.
+        with open(path,"rb",opener=lambda name,flags: os.open(name,flags | getattr(os,"O_NONBLOCK",0))) as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise Rejected("candidate input must be a regular file")
+            payload = file.read(MAX_IMPORT_BYTES+1)
+    except OSError:
+        raise Rejected("candidate file could not be read") from None
+    if len(payload) > MAX_IMPORT_BYTES:
+        raise Rejected("candidate file exceeds byte limit")
+    try:
+        records = json.loads(payload.decode("utf-8"),object_pairs_hook=unique_object,parse_constant=reject_constant)
+    except Rejected:
+        raise
+    except (ValueError,RecursionError):
+        raise Rejected("malformed candidate JSON") from None
+    if not isinstance(records,dict):
+        raise Rejected("candidate file must map fixture IDs to records")
+    baseline = list(fixtures())
+    if set(records) - {case_id for case_id,_,_ in baseline}:
+        raise Rejected("candidate file contains an unknown fixture ID")
+    missing = [case_id for case_id,_,_ in baseline if case_id not in records]
+    try:
+        candidates = [(case_id,json.dumps(records.get(case_id,{}),ensure_ascii=False,
+                                         separators=(",",":"),allow_nan=False),truth)
+                      for case_id,_,truth in baseline]
+        for _,raw,_ in candidates:
+            raw.encode("utf-8")
+    except UnicodeEncodeError:
+        raise Rejected("candidate contains invalid Unicode text") from None
+    except (ValueError,RecursionError):
+        raise Rejected("candidate contains an unsupported number or nesting depth") from None
+    report = compare_cases("imported",baseline,candidates)
+    report["missing_record_ids"] = missing
+    report["gate_passed"] = report["gate_passed"] and not missing
+    return report
