@@ -86,3 +86,19 @@ ID while explicitly rejecting that record. Do not copy malformed text as a
 candidate value. The bundled corrected and degraded modes are intentionally
 truth-derived gate demonstrations, not inputs to an extractor. The synthetic
 truth is still inspectable in source code, so this is not a hidden test set.
+
+### Find which baseline failures changed
+
+Paired reports include `baseline_failure_slices`, grouped by the whole
+record's baseline outcome (such as all fields exact, missing, or rejected
+for duplicate keys). Each record appears in one group; a partial record
+with several kinds of errors gets a combined category. For each group,
+read baseline and candidate field status counts alongside the improved
+and regressed field totals. Groups are fixed from baseline outcomes, so
+candidate failures cannot move or remove cases, and the groups account
+for all 90 field slots. The gate is unchanged.
+
+For example, the degraded candidate repairs all 15 slots in the
+duplicate-key group, but the all-fields-exact group shows two regressions.
+The group counts are small synthetic examples, not independent performance
+estimates.

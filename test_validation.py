@@ -158,6 +158,31 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual((result["improvements"],result["regressions"]),([],[]))
         self.assertEqual(invoke("--export-sources","--compare","corrected").returncode,2)
 
+    def test_failure_slices_are_fixed_and_reconcile_in_cli_report(self):
+        script=Path(__file__).with_name("cli.py")
+        results={}
+        for scenario,status in (("corrected",0),("degraded",1)):
+            proc=subprocess.run([sys.executable,script,"--compare",scenario],capture_output=True,text=True,timeout=10)
+            self.assertEqual(proc.returncode,status)
+            report=json.loads(proc.stdout)
+            slices=report["baseline_failure_slices"]
+            results[scenario]=slices
+            self.assertEqual(len(slices),6)
+            self.assertEqual(sum(s["documents"] for s in slices.values()),30)
+            self.assertTrue(all(s["documents"]==5 and s["field_count"]==15 for s in slices.values()))
+            self.assertEqual(sum(s["field_count"] for s in slices.values()),90)
+            self.assertEqual(sum(s["improved_fields"] for s in slices.values()),len(report["improvements"]))
+            self.assertEqual(sum(s["regressed_fields"] for s in slices.values()),len(report["regressions"]))
+            for side in ("baseline","candidate"):
+                for state,count in report[side]["field_status_counts"].items():
+                    self.assertEqual(sum(s[side+"_counts"][state] for s in slices.values()),count)
+        bad=results["degraded"]
+        self.assertEqual(bad["all fields exact"]["regressed_fields"],2)
+        self.assertEqual(bad["rejected: duplicate key"]["improved_fields"],15)
+        self.assertEqual(bad["rejected: malformed JSON"]["improved_fields"],15)
+        self.assertEqual({k:x["baseline_counts"] for k,x in bad.items()},
+                         {k:x["baseline_counts"] for k,x in results["corrected"].items()})
+
 
 if __name__ == "__main__":
     unittest.main()

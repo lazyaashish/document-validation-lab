@@ -126,22 +126,44 @@ def compare_fixture(scenario):
     return compare_cases(scenario,baseline_cases,candidate_cases)
 
 
+def baseline_slice(row):
+    """Group by observed baseline failure, not by the candidate outcome."""
+    if row["rejection_reason"]:
+        return "rejected: "+row["rejection_reason"]
+    errors = sorted({state for state in row["fields"].values() if state != "match"})
+    return "+".join(errors) if errors else "all fields exact"
+
+
 def compare_cases(scenario,baseline_cases,candidate_cases):
     baseline = evaluate(baseline_cases)
     candidate = evaluate(candidate_cases)
     labels = ("match","mismatch","missing","invalid","rejected")
     transitions = {old:{new:0 for new in labels} for old in labels}
     improvements, regressions = [], []
+    slices = {}
     for old_row,new_row in zip(baseline["cases"],candidate["cases"],strict=True):
+        key = baseline_slice(old_row)
+        if key not in slices:
+            slices[key] = {"documents":0,"field_count":0,
+                          "baseline_counts":dict.fromkeys(labels,0),"candidate_counts":dict.fromkeys(labels,0),
+                          "improved_fields":0,"regressed_fields":0}
+        group = slices[key]
+        group["documents"] += 1
         for field in FIELDS:
             old,new = old_row["fields"][field],new_row["fields"][field]
             transitions[old][new] += 1
+            group["field_count"] += 1
+            group["baseline_counts"][old] += 1
+            group["candidate_counts"][new] += 1
+            group["improved_fields"] += old != "match" and new == "match"
+            group["regressed_fields"] += old == "match" and new != "match"
             if old != new and "match" in (old,new):
                 details = {"id":old_row["id"],"field":field,"baseline":old,"candidate":new}
                 (regressions if old == "match" else improvements).append(details)
     return {"scenario":scenario,"documents":baseline["documents"],"field_count":baseline["field_count"],
             "baseline":baseline,"candidate":candidate,"transitions":transitions,
             "improvements":improvements,"regressions":regressions,
+            "baseline_failure_slices":dict(sorted(slices.items())),
             "gate_passed":not regressions}
 
 
