@@ -25,3 +25,24 @@ including rejected records. This fixture yields 45 exact matches (50%),
 5 mismatches, 5 missing, 5 invalid and 30 rejected fields. Ten documents
 are rejected and five are exact at the document level. The rates describe
 only these designed cases, not performance on an independent test set.
+
+## Paired regression gate
+
+```sh
+python3 cli.py --compare corrected   # exit 0
+python3 cli.py --compare degraded    # exit 1; JSON is still emitted
+```
+
+Both candidates use the same 30 IDs and 90 expected field slots as the
+baseline. The five-by-five matrix counts transitions from baseline row status
+to candidate column status, including unchanged states. A move from any
+non-match to match is an improvement; a move from match to any non-match is
+a regression. The gate fails on *any* regression, regardless of net gain.
+The report includes case/field IDs and statuses, not field values.
+
+The corrected fixture moves from 45/90 to 90/90 exact matches, with 45
+improvements and zero regressions. The degraded fixture still improves to
+88/90 overall but loses two formerly exact fields in one record, so it fails.
+The candidate records intentionally come from fixture truth to demonstrate
+the gate. They are designed examples, not an extraction model or a claim
+about accuracy on unseen documents.

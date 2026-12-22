@@ -106,3 +106,34 @@ def evaluate(cases):
             "field_exact_rate":totals["match"]/field_count if field_count else None,
             "by_field":{field:{label:counts[label] for label in labels} for field,counts in by_field.items()},
             "cases":rows}
+
+
+def compare_fixture(scenario):
+    """Strictly pair both inputs by construction against the same fixed truth."""
+    if scenario not in ("corrected","degraded"):
+        raise ValueError("unknown fixture scenario")
+    baseline_cases = list(fixtures())
+    candidate_cases = []
+    for index, (case_id, source, truth) in enumerate(baseline_cases):
+        candidate = dict(truth)
+        if scenario == "degraded" and index == 0:
+            # The overall score rises, but two formerly exact slots get worse.
+            candidate["sensor_id"] = "ENV-999"
+            del candidate["service_date"]
+        candidate_cases.append((case_id,json.dumps(candidate),truth))
+    baseline = evaluate(baseline_cases)
+    candidate = evaluate(candidate_cases)
+    labels = ("match","mismatch","missing","invalid","rejected")
+    transitions = {old:{new:0 for new in labels} for old in labels}
+    improvements, regressions = [], []
+    for old_row,new_row in zip(baseline["cases"],candidate["cases"],strict=True):
+        for field in FIELDS:
+            old,new = old_row["fields"][field],new_row["fields"][field]
+            transitions[old][new] += 1
+            if old != new and "match" in (old,new):
+                details = {"id":old_row["id"],"field":field,"baseline":old,"candidate":new}
+                (regressions if old == "match" else improvements).append(details)
+    return {"scenario":scenario,"documents":baseline["documents"],"field_count":baseline["field_count"],
+            "baseline":baseline,"candidate":candidate,"transitions":transitions,
+            "improvements":improvements,"regressions":regressions,
+            "gate_passed":not regressions}

@@ -4,7 +4,7 @@ import subprocess
 import sys
 import unittest
 
-from validation import FIELDS, evaluate, fixtures, score_document
+from validation import FIELDS, compare_fixture, evaluate, fixtures, score_document
 
 
 class ValidationTest(unittest.TestCase):
@@ -45,6 +45,35 @@ class ValidationTest(unittest.TestCase):
         first = run()
         self.assertEqual(first,run())
         self.assertEqual(json.loads(first),evaluate(fixtures()))
+
+    def test_candidate_transitions_account_for_fixed_denominator(self):
+        for scenario in ("corrected","degraded"):
+            with self.subTest(scenario=scenario):
+                result = compare_fixture(scenario)
+                self.assertEqual(result["documents"],30)
+                self.assertEqual(result["field_count"],90)
+                matrix = result["transitions"]
+                for prev, counts in matrix.items():
+                    self.assertEqual(sum(counts.values()),result["baseline"]["field_status_counts"][prev])
+                for state, count in result["candidate"]["field_status_counts"].items():
+                    self.assertEqual(sum(row[state] for row in matrix.values()),count)
+                self.assertEqual(sum(sum(row.values()) for row in matrix.values()),90)
+                self.assertEqual(len(result["improvements"]),45)
+        degraded = compare_fixture("degraded")
+        self.assertEqual(degraded["regressions"],[
+            {"id":"S01","field":"sensor_id","baseline":"match","candidate":"mismatch"},
+            {"id":"S01","field":"service_date","baseline":"match","candidate":"missing"}])
+        self.assertEqual(degraded["candidate"]["field_status_counts"]["match"],88)
+        self.assertFalse(degraded["gate_passed"])
+        self.assertEqual(compare_fixture("corrected")["candidate"]["field_status_counts"]["match"],90)
+
+    def test_comparison_cli_gate(self):
+        script = Path(__file__).with_name("cli.py")
+        for scenario, status in (("corrected",0),("degraded",1)):
+            proc = subprocess.run([sys.executable,script,"--compare",scenario],capture_output=True,text=True,timeout=5)
+            self.assertEqual(proc.returncode,status)
+            self.assertEqual(proc.stderr,"")
+            self.assertEqual(json.loads(proc.stdout),compare_fixture(scenario))
 
 
 if __name__ == "__main__":
