@@ -186,3 +186,24 @@ def compare_import(path):
     report["missing_record_ids"] = missing
     report["gate_passed"] = report["gate_passed"] and not missing
     return report
+
+
+def export_sources():
+    """Expose only the offered synthetic inputs, never their labeled truth."""
+    return {
+        "version":"sensor-service-sources-v1",
+        "synthetic":True,
+        "source_format":"Each source is the literal JSON text of one document; some are deliberately invalid.",
+        "candidate_schema":{
+            "encoding":"UTF-8 JSON object keyed by every exported case ID",
+            "unknown_keys_allowed":False,
+            "fields":{
+                "sensor_id":{"type":"string","pattern":r"^ENV-[0-9]{3}$"},
+                "service_date":{"type":"string","format":"valid ISO calendar date YYYY-MM-DD"},
+                "pm25_calibrated":{"type":"boolean"},
+            },
+            "max_candidate_file_bytes":MAX_IMPORT_BYTES,
+            "max_record_bytes":MAX_BYTES,
+        },
+        "documents":[{"id":case_id,"source":source} for case_id,source,_ in fixtures()],
+    }

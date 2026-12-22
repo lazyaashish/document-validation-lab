@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from validation import FIELDS, compare_fixture, evaluate, fixtures, score_document
+from validation import Rejected, unique_object, MAX_IMPORT_BYTES, FIELDS, compare_fixture, evaluate, fixtures, score_document
 
 
 class ValidationTest(unittest.TestCase):
@@ -122,6 +122,41 @@ class ValidationTest(unittest.TestCase):
                 self.assertEqual(invalid.stdout,"")
                 self.assertIn(reason,invalid.stderr)
                 self.assertNotIn("private-",invalid.stderr)
+
+    def test_export_is_deterministic_unlabeled_and_supports_candidate_round_trip(self):
+        script = Path(__file__).with_name("cli.py")
+        def invoke(*args):
+            return subprocess.run([sys.executable,script,*args],capture_output=True,text=True,timeout=10)
+        export = invoke("--export-sources")
+        self.assertEqual(export.returncode,0)
+        self.assertEqual(export.stderr,"")
+        self.assertEqual(export.stdout,invoke("--export-sources").stdout)
+        pack = json.loads(export.stdout)
+        self.assertTrue(pack["synthetic"])
+        self.assertEqual(set(pack),{"version","synthetic","source_format","candidate_schema","documents"})
+        self.assertEqual(set(pack["candidate_schema"]["fields"]),set(FIELDS))
+        self.assertEqual(pack["candidate_schema"]["max_candidate_file_bytes"],MAX_IMPORT_BYTES)
+        self.assertEqual(pack["documents"],[{"id":cid,"source":raw} for cid,raw,_ in fixtures()])
+
+        records = {}
+        for doc in pack["documents"]:
+            try:
+                record = json.loads(doc["source"],object_pairs_hook=unique_object)
+            except (json.JSONDecodeError,Rejected):
+                record = None  # Present, deliberately unparseable output; no guessing.
+            records[doc["id"]] = record
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name)/"candidate.json"
+        path.write_text(json.dumps(records),encoding="utf-8")
+        replay = invoke("--candidate",path)
+        self.assertEqual(replay.returncode,0)
+        result = json.loads(replay.stdout)
+        self.assertEqual(result["field_count"],90)
+        self.assertEqual(result["baseline"]["field_status_counts"],result["candidate"]["field_status_counts"])
+        self.assertEqual(result["missing_record_ids"],[])
+        self.assertEqual((result["improvements"],result["regressions"]),([],[]))
+        self.assertEqual(invoke("--export-sources","--compare","corrected").returncode,2)
 
 
 if __name__ == "__main__":

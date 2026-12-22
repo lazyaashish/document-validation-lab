@@ -67,3 +67,22 @@ schema rules. All 90 slots remain in the denominator. The import gate requires e
 to regress. Exit 0 passes; exit 1 emits a report but fails the gate.
 Reports include only synthetic fixture IDs, statuses, generic diagnostics
 and aggregates, not raw values or imported filenames.
+
+## Export inputs for your own extractor
+
+```sh
+python3 cli.py --export-sources > sources.json
+# Your local extractor reads sources.json and writes candidate.json.
+python3 cli.py --candidate candidate.json
+```
+
+The versioned export contains the candidate schema and 30 synthetic ID/source
+pairs, not known truth, expected statuses, or truth-derived candidate examples.
+Each `source` is literal document text inside the outer valid JSON, preserving
+deliberate syntax errors and duplicate keys. An extractor should parse each
+source independently, produce one candidate value per ID, and avoid guessing
+when parsing fails. Use JSON `null` for an unparseable source to preserve its
+ID while explicitly rejecting that record. Do not copy malformed text as a
+candidate value. The bundled corrected and degraded modes are intentionally
+truth-derived gate demonstrations, not inputs to an extractor. The synthetic
+truth is still inspectable in source code, so this is not a hidden test set.
