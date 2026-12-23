@@ -134,9 +134,36 @@ def baseline_slice(row):
     return "+".join(errors) if errors else "all fields exact"
 
 
+def index_cases(cases):
+    """Validate comparison identities and typed truth before any scoring."""
+    indexed = {}
+    for case_id, source, truth in cases:
+        if not isinstance(case_id, str) or not case_id:
+            raise Rejected("comparison requires nonempty string case IDs")
+        if case_id in indexed:
+            raise Rejected("comparison contains duplicate case IDs")
+        if (not isinstance(truth, dict) or set(truth) != set(FIELDS)
+                or any(not valid(field, truth[field]) for field in FIELDS)):
+            raise Rejected("comparison contains invalid known truth")
+        indexed[case_id] = (case_id, source, dict(truth))
+    if not indexed:
+        raise Rejected("comparison requires at least one expected case")
+    return indexed
+
+
 def compare_cases(scenario,baseline_cases,candidate_cases):
-    baseline = evaluate(baseline_cases)
-    candidate = evaluate(candidate_cases)
+    baseline_index = index_cases(baseline_cases)
+    candidate_index = index_cases(candidate_cases)
+    if baseline_index.keys() != candidate_index.keys():
+        raise Rejected("comparison case IDs must match")
+    paired = []
+    for case_id, (_, _, truth) in baseline_index.items():
+        _, source, candidate_truth = candidate_index[case_id]
+        if candidate_truth != truth:
+            raise Rejected("comparison known truth must match")
+        paired.append((case_id, source, truth))
+    baseline = evaluate(baseline_index.values())
+    candidate = evaluate(paired)
     labels = ("match","mismatch","missing","invalid","rejected")
     transitions = {old:{new:0 for new in labels} for old in labels}
     improvements, regressions = [], []

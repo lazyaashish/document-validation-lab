@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from validation import Rejected, unique_object, MAX_IMPORT_BYTES, FIELDS, compare_fixture, evaluate, fixtures, score_document
+from validation import Rejected, unique_object, MAX_IMPORT_BYTES, FIELDS, compare_cases, compare_fixture, evaluate, fixtures, score_document
 
 
 class ValidationTest(unittest.TestCase):
@@ -67,6 +67,33 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(degraded["candidate"]["field_status_counts"]["match"],88)
         self.assertFalse(degraded["gate_passed"])
         self.assertEqual(compare_fixture("corrected")["candidate"]["field_status_counts"]["match"],90)
+
+    def test_paired_comparison_is_independent_of_input_order(self):
+        baseline = list(fixtures())
+        candidates = [(cid, json.dumps(truth), truth) for cid, _, truth in baseline]
+        candidates[0] = ("S01", '{"sensor_id":"ENV-999"}', candidates[0][2])
+        expected = compare_cases("paired", baseline, candidates)
+        self.assertFalse(expected["gate_passed"])
+        self.assertEqual(compare_cases("paired", baseline, reversed(candidates)), expected)
+
+    def test_paired_comparison_rejects_duplicate_ids_or_different_truth(self):
+        baseline = list(fixtures())
+        candidates = [(cid, json.dumps(truth), truth) for cid, _, truth in baseline]
+        changed_truth = dict(candidates[0][2], pm25_calibrated=1)
+        different_valid_truth = dict(candidates[0][2], sensor_id="ENV-999")
+        cases = [
+            (baseline, candidates[:-1] + [candidates[0]]),
+            (baseline[:-1] + [baseline[0]], candidates),
+            (baseline, candidates[:-1]),
+            (baseline, candidates[:-1] + [("OTHER", candidates[-1][1], candidates[-1][2])]),
+            (baseline, [(candidates[0][0], candidates[0][1], changed_truth)] + candidates[1:]),
+            (baseline, [(candidates[0][0], candidates[0][1], different_valid_truth)] + candidates[1:]),
+            ([], []),
+        ]
+        for old, new in cases:
+            with self.subTest(size=(len(old), len(new))):
+                with self.assertRaises(Rejected):
+                    compare_cases("paired", old, new)
 
     def test_comparison_cli_gate(self):
         script = Path(__file__).with_name("cli.py")

@@ -39,6 +39,12 @@ to candidate column status, including unchanged states. A move from any
 non-match to match is an improvement; a move from match to any non-match is
 a regression. The gate fails on *any* regression, regardless of net gain.
 The report includes case/field IDs and statuses, not field values.
+The comparison API validates unique IDs and typed known truth on both sides,
+aligns candidate rows by ID (not input order), and rejects empty batches,
+mismatched ID sets, or changed truth before scoring. This prevents reordering
+a candidate from concealing a genuine regression or silently labeling a
+different document as the same case. The file-import gate still handles
+missing records explicitly as described below.
 
 The corrected fixture moves from 45/90 to 90/90 exact matches, with 45
 improvements and zero regressions. The degraded fixture still improves to
